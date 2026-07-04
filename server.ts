@@ -6,8 +6,6 @@ import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
 import { DatabaseState, User, Zone, RateCard, Order, TrackingHistoryLog, NotificationLog } from './src/types';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 const DB_PATH = path.join(process.cwd(), 'data.json');
 

@@ -1,0 +1,124 @@
+{
+  "users": [
+    {
+      "id": "u-admin",
+      "email": "admin@logistics.com",
+      "name": "System Admin",
+      "role": "admin"
+    },
+    {
+      "id": "u-cust1",
+      "email": "customer@gmail.com",
+      "name": "Jane Doe",
+      "role": "customer"
+    },
+    {
+      "id": "u-cust2",
+      "email": "b2bclient@techcorp.com",
+      "name": "TechCorp Solutions",
+      "role": "customer"
+    },
+    {
+      "id": "u-agent1",
+      "email": "agent1@delivery.com",
+      "name": "Alex Carrier",
+      "role": "agent",
+      "currentZone": "Downtown",
+      "status": "available",
+      "latitude": 40.7128,
+      "longitude": -74.006
+    },
+    {
+      "id": "u-agent2",
+      "email": "agent2@delivery.com",
+      "name": "Bob Dispatch",
+      "role": "agent",
+      "currentZone": "Westside",
+      "status": "available",
+      "latitude": 40.7282,
+      "longitude": -74.0776
+    },
+    {
+      "id": "u-agent3",
+      "email": "agent3@delivery.com",
+      "name": "Charlie Express",
+      "role": "agent",
+      "currentZone": "Uptown",
+      "status": "available",
+      "latitude": 40.8116,
+      "longitude": -73.9465
+    }
+  ],
+  "zones": [
+    {
+      "id": "z-1",
+      "name": "Downtown",
+      "coverageAreas": [
+        "Downtown",
+        "Financial District",
+        "Chinatown",
+        "Soho"
+      ]
+    },
+    {
+      "id": "z-2",
+      "name": "Westside",
+      "coverageAreas": [
+        "Westside",
+        "Chelsea",
+        "Hells Kitchen",
+        "Hudson Yards"
+      ]
+    },
+    {
+      "id": "z-3",
+      "name": "Uptown",
+      "coverageAreas": [
+        "Uptown",
+        "Harlem",
+        "Central Park",
+        "Upper East Side"
+      ]
+    }
+  ],
+  "rateCards": [
+    {
+      "id": "r-1",
+      "zoneType": "intra",
+      "orderType": "B2C",
+      "baseRate": 50,
+      "baseWeightLimit": 2,
+      "perKgRate": 10
+    },
+    {
+      "id": "r-2",
+      "zoneType": "intra",
+      "orderType": "B2B",
+      "baseRate": 120,
+      "baseWeightLimit": 5,
+      "perKgRate": 8
+    },
+    {
+      "id": "r-3",
+      "zoneType": "inter",
+      "orderType": "B2C",
+      "baseRate": 100,
+      "baseWeightLimit": 2,
+      "perKgRate": 15
+    },
+    {
+      "id": "r-4",
+      "zoneType": "inter",
+      "orderType": "B2B",
+      "baseRate": 250,
+      "baseWeightLimit": 5,
+      "perKgRate": 12
+    }
+  ],
+  "surchargeConfig": {
+    "codSurchargeB2B": 50,
+    "codSurchargeB2C": 20
+  },
+  "orders": [],
+  "notifications": []
+}
