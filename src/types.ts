@@ -72,6 +72,7 @@ export interface Order {
   
   orderType: 'B2B' | 'B2C';
   paymentType: 'Prepaid' | 'COD';
+  paymentStatus: string;
   
   // Rate calculation breakdown
   baseRate: number;
@@ -82,6 +83,8 @@ export interface Order {
   // Logistics
   status: 'Created' | 'Assigned' | 'Picked Up' | 'In Transit' | 'Out for Delivery' | 'Delivered' | 'Failed';
   agentId?: string;
+  dropLatitude?: number;
+  dropLongitude?: number;
   agentName?: string;
   
   // Reschedule

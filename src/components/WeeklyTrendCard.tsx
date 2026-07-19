@@ -149,7 +149,7 @@ export default function WeeklyTrendCard({ orders }: WeeklyTrendCardProps) {
                   stroke="#10b981" 
                   domain={[0, 100]}
                   fontFamily="Inter, sans-serif"
-                  formatter={(val) => `${val}%`}
+                  tickFormatter={(val) => `${val}%`}
                   dx={10}
                 />
 

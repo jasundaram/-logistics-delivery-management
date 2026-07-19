@@ -2,8 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { 
   Settings, Layers, DollarSign, Plus, Trash2, Edit3, UserCheck, 
   Search, Filter, Package, MapPin, Truck, RefreshCw, Send, Sparkles, 
-  Grid, HelpCircle, CheckCircle, Info, ArrowRight, User, BarChart3
+  Grid, HelpCircle, CheckCircle, Info, ArrowRight, User, BarChart3, FileText, Download
 } from 'lucide-react';
+import { PDFDownloadLink } from '@react-pdf/renderer';
+import { InvoiceDocument } from './InvoiceDocument';
 import { Order, User as UserType, Zone, RateCard, SurchargeConfig } from '../types';
 import AnalyticsDashboard from './AnalyticsDashboard';
 import WeeklyTrendCard from './WeeklyTrendCard';
@@ -75,10 +77,10 @@ export default function AdminDashboard({
   const handleSaveRates = async (e: React.FormEvent) => {
     e.preventDefault();
     setRateMsg('');
-    try {
+    try {      const token = localStorage.getItem('logistics_jwt_token');
       const res = await fetch('/api/rates', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({
           rateCards: cards,
           surchargeConfig: {
@@ -108,10 +110,10 @@ export default function AdminDashboard({
       return;
     }
     const areas = zoneAreasText.split(',').map(s => s.trim()).filter(Boolean);
-    try {
+    try {      const token = localStorage.getItem('logistics_jwt_token');
       const res = await fetch('/api/zones', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({
           id: selectedZoneId || undefined,
           name: zoneName,
@@ -132,8 +134,11 @@ export default function AdminDashboard({
 
   const handleDeleteZone = async (id: string) => {
     if (!confirm('Are you sure you want to delete this zone?')) return;
-    try {
-      const res = await fetch(`/api/zones/${id}`, { method: 'DELETE' });
+    try {      const token = localStorage.getItem('logistics_jwt_token');
+      const res = await fetch(`/api/zones/${id}`, { 
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
       if (res.ok) {
         onRefreshAll();
       }
@@ -148,10 +153,10 @@ export default function AdminDashboard({
       alert('Select a courier carrier agent first.');
       return;
     }
-    try {
+    try {      const token = localStorage.getItem('logistics_jwt_token');
       const res = await fetch(`/api/orders/${orderId}/assign`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({
           agentId: assigneeAgentId || undefined,
           mode
@@ -176,10 +181,10 @@ export default function AdminDashboard({
       alert('An override justification is required.');
       return;
     }
-    try {
+    try {      const token = localStorage.getItem('logistics_jwt_token');
       const res = await fetch(`/api/orders/${orderId}/status`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({
           status: overrideStatus,
           comment: `ADMIN OVERRIDE: ${actionComment}`,
@@ -204,10 +209,10 @@ export default function AdminDashboard({
       return;
     }
     setProxyError('');
-    try {
+    try {      const token = localStorage.getItem('logistics_jwt_token');
       const res = await fetch('/api/orders/calculate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({
           pickupArea,
           dropArea,
@@ -239,10 +244,10 @@ export default function AdminDashboard({
     }
     setProxyError('');
     try {
-      const customer = users.find(u => u.id === proxyCustId);
+      const customer = users.find(u => u.id === proxyCustId);      const token = localStorage.getItem('logistics_jwt_token');
       const res = await fetch('/api/orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({
           customerId: proxyCustId,
           customerName: customer?.name || 'On Behalf Client',
@@ -609,6 +614,34 @@ export default function AdminDashboard({
                     >
                       Enforce Status Override
                     </button>
+                  </div>
+                  
+                  {/* Operation 3: Document Generation */}
+                  <div className="space-y-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs md:col-span-2">
+                    <h5 className="font-bold text-slate-800 uppercase tracking-wider text-xs flex items-center gap-2 border-b border-slate-100 pb-2.5">
+                      <FileText className="h-4 w-4 text-slate-400" /> Document Generation & Records
+                    </h5>
+                    <div>
+                      <span className="block text-[10px] text-slate-400 font-bold uppercase mb-2 tracking-wider">Tax Invoice & Billing</span>
+                      {(() => {
+                        const order = orders.find(o => o.id === actionOrderId);
+                        if (!order) return null;
+                        
+                        return (
+                          <PDFDownloadLink
+                            document={<InvoiceDocument order={order} />}
+                            fileName={`invoice-${order.id}.pdf`}
+                            className="inline-flex bg-slate-900 hover:bg-slate-800 text-white border border-slate-700 text-xs font-bold uppercase tracking-wider py-2.5 px-6 rounded-xl items-center justify-center gap-2 transition-all cursor-pointer shadow-xs"
+                          >
+                            {({ loading }) => (
+                              <>
+                                <Download className="h-4 w-4" /> {loading ? 'Preparing PDF...' : 'Download Invoice PDF'}
+                              </>
+                            )}
+                          </PDFDownloadLink>
+                        );
+                      })()}
+                    </div>
                   </div>
                 </div>
               </div>

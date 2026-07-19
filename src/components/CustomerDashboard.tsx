@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Package, MapPin, Scale, RefreshCw, Layers, Calendar, 
-  Clock, CheckCircle, Truck, CreditCard, HelpCircle, 
-  ArrowRight, Sparkles, User, FileText, ChevronRight 
-} from 'lucide-react';
+import { User, Package, PlusCircle, CheckCircle, CheckCircle2, Clock, Calendar, ShieldCheck, MapPin, CreditCard, RefreshCw, Layers, Truck, HelpCircle, ArrowRight, Sparkles, FileText, ChevronRight, Scale, Download } from 'lucide-react';
+import { PDFDownloadLink } from '@react-pdf/renderer';
+import { InvoiceDocument } from './InvoiceDocument';
 import { Order, User as UserType, Zone, RateCard } from '../types';
+import PaymentModal from './PaymentModal';
+import MapTracker from './MapTracker';
 
 interface CustomerDashboardProps {
   user: UserType;
@@ -50,10 +50,13 @@ export default function CustomerDashboard({ user, orders, zones, onRefreshOrders
   const [rescheduleDate, setRescheduleDate] = useState('');
   const [rescheduleNotes, setRescheduleNotes] = useState('');
   const [rescheduleLoading, setRescheduleLoading] = useState(false);
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [showMapModal, setShowMapModal] = useState(false);
 
   // Order submission state
   const [submitLoading, setSubmitLoading] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
+  const [submittedOrder, setSubmittedOrder] = useState<any>(null);
 
   const coverageAreasList = zones.flatMap(z => z.coverageAreas);
 
@@ -65,9 +68,10 @@ export default function CustomerDashboard({ user, orders, zones, onRefreshOrders
     setCalcError('');
     setCalcLoading(true);
     try {
+      const token = localStorage.getItem('logistics_jwt_token');
       const res = await fetch('/api/orders/calculate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({
           pickupArea,
           dropArea,
@@ -101,9 +105,10 @@ export default function CustomerDashboard({ user, orders, zones, onRefreshOrders
     setSubmitLoading(true);
     setCalcError('');
     try {
+      const token = localStorage.getItem('logistics_jwt_token');
       const res = await fetch('/api/orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({
           customerId: user.id,
           customerName: user.name,
@@ -125,6 +130,7 @@ export default function CustomerDashboard({ user, orders, zones, onRefreshOrders
       const data = await res.json();
       if (res.ok) {
         setSubmitSuccess(true);
+        setSubmittedOrder(data);
         // Clear Form
         setPickupAddress('');
         setPickupArea('');
@@ -132,10 +138,10 @@ export default function CustomerDashboard({ user, orders, zones, onRefreshOrders
         setDropArea('');
         setCalculation(null);
         onRefreshOrders();
+        // Do not auto-hide success message so they can copy the AWB. User can dismiss it by changing tabs.
         setTimeout(() => {
-          setSubmitSuccess(false);
           setActiveTab('history');
-        }, 2000);
+        }, 10000);
       } else {
         setCalcError(data.error || 'Failed to place order');
       }
@@ -151,9 +157,10 @@ export default function CustomerDashboard({ user, orders, zones, onRefreshOrders
     if (!rescheduleOrderId || !rescheduleDate) return;
     setRescheduleLoading(true);
     try {
+      const token = localStorage.getItem('logistics_jwt_token');
       const res = await fetch(`/api/orders/${rescheduleOrderId}/reschedule`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({
           newDate: rescheduleDate,
           comments: rescheduleNotes
@@ -254,10 +261,33 @@ export default function CustomerDashboard({ user, orders, zones, onRefreshOrders
                 </div>
               </div>
 
-              {submitSuccess && (
-                <div className="mb-6 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs flex items-center gap-2 font-medium">
-                  <CheckCircle className="h-5 w-5 text-emerald-600" />
-                  Order booked successfully! Rates processed & simulated notifications dispatched.
+              {submitSuccess && submittedOrder && (
+                <div className="mb-6 rounded-xl bg-emerald-50 border border-emerald-200 overflow-hidden shadow-sm">
+                  <div className="p-4 bg-emerald-100 border-b border-emerald-200 text-emerald-800 text-sm flex items-center gap-2 font-bold">
+                    <CheckCircle className="h-5 w-5 text-emerald-600" />
+                    Order Booked Successfully!
+                  </div>
+                  <div className="p-4 grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
+                    <div>
+                      <p className="text-slate-500 font-medium mb-1">Mobile No.</p>
+                      <p className="font-bold text-slate-800">{submittedOrder.customerPhone || 'N/A'}</p>
+                    </div>
+                    <div>
+                      <p className="text-slate-500 font-medium mb-1">Order ID</p>
+                      <p className="font-bold text-slate-800">{submittedOrder.id}</p>
+                    </div>
+                    <div>
+                      <p className="text-slate-500 font-medium mb-1">AWB Number</p>
+                      <p className="font-bold text-slate-800 tracking-wider text-blue-700 bg-blue-50 px-2 py-0.5 rounded inline-block">{submittedOrder.awb || 'N/A'}</p>
+                    </div>
+                    <div>
+                      <p className="text-slate-500 font-medium mb-1">LRN</p>
+                      <p className="font-bold text-slate-800 tracking-wider text-purple-700 bg-purple-50 px-2 py-0.5 rounded inline-block">{submittedOrder.lrn || 'N/A'}</p>
+                    </div>
+                  </div>
+                  <div className="bg-white p-3 text-center border-t border-emerald-100">
+                    <p className="text-[11px] text-slate-500 italic">Please copy these details to track your shipment.</p>
+                  </div>
                 </div>
               )}
 
@@ -708,8 +738,52 @@ export default function CustomerDashboard({ user, orders, zones, onRefreshOrders
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[9px] uppercase font-bold tracking-wide">Payment Terms</span>
-                  <span className="font-semibold text-slate-700 mt-0.5 block">{selectedOrder.paymentType === 'COD' ? 'Cash on Delivery' : 'Prepaid (Cleared)'}</span>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <span className="font-semibold text-slate-700">
+                      {selectedOrder.paymentType === 'COD' ? 'Cash on Delivery' : 'Prepaid'} 
+                      {selectedOrder.paymentType === 'Prepaid' && (
+                        <span className={`ml-1 text-[10px] px-1.5 py-0.5 rounded font-bold ${
+                          selectedOrder.paymentStatus === 'paid' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
+                        }`}>
+                          {selectedOrder.paymentStatus === 'paid' ? 'Paid' : 'Pending'}
+                        </span>
+                      )}
+                    </span>
+                  </div>
                 </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex items-center gap-3">
+                {selectedOrder.paymentType === 'Prepaid' && selectedOrder.paymentStatus === 'pending' && (
+                  <button 
+                    onClick={() => setShowPaymentModal(true)}
+                    className="flex-1 bg-slate-900 hover:bg-slate-800 text-white py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2"
+                  >
+                    <CreditCard className="w-4 h-4" /> Pay ${selectedOrder.totalCharge} Now
+                  </button>
+                )}
+                
+                {selectedOrder.status !== 'Created' && selectedOrder.dropLatitude && selectedOrder.dropLongitude && (
+                  <button 
+                    onClick={() => setShowMapModal(true)}
+                    className="flex-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 border border-indigo-200"
+                  >
+                    <MapPin className="w-4 h-4" /> Live Tracking Map
+                  </button>
+                )}
+
+                <PDFDownloadLink
+                  document={<InvoiceDocument order={selectedOrder} />}
+                  fileName={`invoice-${selectedOrder.id}.pdf`}
+                  className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 border border-slate-200"
+                >
+                  {({ loading }) => (
+                    <>
+                      <Download className="w-4 h-4" /> {loading ? 'Preparing...' : 'Download Invoice'}
+                    </>
+                  )}
+                </PDFDownloadLink>
               </div>
 
               {/* Vertical Audit Trail Timeline */}
@@ -747,6 +821,30 @@ export default function CustomerDashboard({ user, orders, zones, onRefreshOrders
           )}
         </div>
       </div>
+
+      {showPaymentModal && selectedOrder && (
+        <PaymentModal 
+          orderId={selectedOrder.id}
+          totalCharge={selectedOrder.totalCharge}
+          onSuccess={() => {
+            setShowPaymentModal(false);
+            onRefreshOrders();
+          }}
+          onClose={() => setShowPaymentModal(false)}
+        />
+      )}
+
+      {showMapModal && selectedOrder && selectedOrder.dropLatitude && selectedOrder.dropLongitude && (
+        <MapTracker
+          orderId={selectedOrder.id}
+          dropLatitude={selectedOrder.dropLatitude}
+          dropLongitude={selectedOrder.dropLongitude}
+          agentLatitude={selectedOrder.agentId ? 28.6139 : undefined} // Mocking agent position for sandbox
+          agentLongitude={selectedOrder.agentId ? 77.2090 : undefined} 
+          agentName={selectedOrder.agentName || 'Courier Partner'}
+          onClose={() => setShowMapModal(false)}
+        />
+      )}
     </div>
   );
 }

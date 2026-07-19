@@ -4,6 +4,7 @@ import {
   XCircle, Navigation, Send, RefreshCw, Radio 
 } from 'lucide-react';
 import { Order, User as UserType, Zone } from '../types';
+import MapTracker from './MapTracker';
 
 interface AgentDashboardProps {
   user: UserType;
@@ -18,9 +19,10 @@ export default function AgentDashboard({ user, orders, zones, onRefreshOrders, o
   const [statusComment, setStatusComment] = useState('');
   const [targetStatus, setTargetStatus] = useState<Order['status']>('Picked Up');
   const [loadingStatus, setLoadingStatus] = useState(false);
+  const [showMapModal, setShowMapModal] = useState(false);
 
   // Agent location/availability status updates
-  const [activeZone, setActiveZone] = useState(user.currentZone || 'Downtown');
+  const [activeZone, setActiveZone] = useState(user.currentZone || 'Connaught Place');
   const [availability, setAvailability] = useState(user.status || 'available');
 
   const assignedOrders = orders.filter(o => o.agentId === user.id);
@@ -48,9 +50,13 @@ export default function AgentDashboard({ user, orders, zones, onRefreshOrders, o
 
     setLoadingStatus(true);
     try {
+      const token = localStorage.getItem('logistics_jwt_token');
       const res = await fetch(`/api/orders/${selectedOrder.id}/status`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
         body: JSON.stringify({
           status: targetStatus,
           comment: statusComment || `Status set to ${targetStatus}`,
@@ -247,6 +253,15 @@ export default function AgentDashboard({ user, orders, zones, onRefreshOrders, o
                 </div>
               </div>
 
+              {selectedOrder.dropLatitude && selectedOrder.dropLongitude && (
+                <button 
+                  onClick={() => setShowMapModal(true)}
+                  className="w-full bg-slate-900 hover:bg-slate-800 text-white py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Navigation className="w-4 h-4" /> Open Navigation Map
+                </button>
+              )}
+
               {/* Status form */}
               <form onSubmit={handleStatusUpdate} className="space-y-4 pt-2">
                 <div>
@@ -306,6 +321,18 @@ export default function AgentDashboard({ user, orders, zones, onRefreshOrders, o
           )}
         </div>
       </div>
+
+      {showMapModal && selectedOrder && selectedOrder.dropLatitude && selectedOrder.dropLongitude && (
+        <MapTracker
+          orderId={selectedOrder.id}
+          dropLatitude={selectedOrder.dropLatitude}
+          dropLongitude={selectedOrder.dropLongitude}
+          agentLatitude={28.6139} // Agent simulated current location
+          agentLongitude={77.2090} 
+          agentName={user.name}
+          onClose={() => setShowMapModal(false)}
+        />
+      )}
     </div>
   );
 }

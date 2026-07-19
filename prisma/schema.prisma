@@ -1,0 +1,127 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id               String   @id @default(cuid())
+  email            String   @unique
+  password         String
+  name             String
+  role             String   // admin, customer, agent
+  currentZone      String?
+  status           String?  // available, busy
+  latitude         Float?
+  longitude        Float?
+  
+  ordersAsCustomer Order[]  @relation("CustomerOrders")
+  ordersAsAgent    Order[]  @relation("AgentOrders")
+}
+
+model Zone {
+  id            String         @id @default(cuid())
+  name          String
+  coverageAreas CoverageArea[]
+}
+
+model CoverageArea {
+  id     String @id @default(cuid())
+  name   String
+  zoneId String
+  zone   Zone   @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+}
+
+model RateCard {
+  id              String @id @default(cuid())
+  zoneType        String // intra, inter
+  orderType       String // B2B, B2C
+  baseRate        Float
+  baseWeightLimit Float
+  perKgRate       Float
+}
+
+model SurchargeConfig {
+  id              String @id @default(cuid())
+  codSurchargeB2B Float
+  codSurchargeB2C Float
+}
+
+model Order {
+  id                  String   @id @default(cuid())
+  awb                 String?  @unique
+  lrn                 String?  @unique
+  
+  customerId          String
+  customer            User     @relation("CustomerOrders", fields: [customerId], references: [id])
+  customerName        String
+  customerEmail       String
+  customerPhone       String?
+  
+  pickupAddress       String
+  pickupArea          String
+  pickupZone          String
+  dropAddress         String
+  dropArea            String
+  dropZone            String
+  
+  length              Float
+  width               Float
+  height              Float
+  actualWeight        Float
+  volumetricWeight    Float
+  chargeableWeight    Float
+  
+  orderType           String
+  paymentType         String
+  paymentStatus       String   @default("pending")
+  
+  baseRate            Float
+  weightSurplusCharge Float
+  codSurcharge        Float
+  totalCharge         Float
+  
+  dropLatitude        Float?
+  dropLongitude       Float?
+  
+  status              String
+  
+  agentId             String?
+  agent               User?    @relation("AgentOrders", fields: [agentId], references: [id])
+  agentName           String?
+  
+  rescheduleDate      String?
+  rescheduleCount     Int      @default(0)
+  
+  createdAt           DateTime @default(now())
+  
+  trackingHistory     TrackingHistoryLog[]
+  notifications       NotificationLog[]
+}
+
+model TrackingHistoryLog {
+  id        String   @id @default(cuid())
+  timestamp DateTime @default(now())
+  status    String
+  actor     String
+  actorRole String
+  comment   String
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model NotificationLog {
+  id        String   @id @default(cuid())
+  timestamp DateTime @default(now())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  type      String
+  recipient String
+  message   String
+}

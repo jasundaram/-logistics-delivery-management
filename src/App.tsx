@@ -1,8 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Truck, LogOut, Shield, User as UserIcon, RefreshCw, 
-  MapPin, HelpCircle, BookOpen, Layers, CheckCircle 
-} from 'lucide-react';
+import { LogOut, RefreshCw, BookOpen } from 'lucide-react';
 import { User, Order, Zone, RateCard, SurchargeConfig, NotificationLog } from './types';
 import AuthScreen from './components/AuthScreen';
 import CustomerDashboard from './components/CustomerDashboard';
@@ -10,9 +7,45 @@ import AgentDashboard from './components/AgentDashboard';
 import AdminDashboard from './components/AdminDashboard';
 import NotificationFeed from './components/NotificationFeed';
 import SmartAssistant from './components/SmartAssistant';
+import Footer from './components/Footer';
+import { Routes, Route, Link } from 'react-router-dom';
+
+// Service Pages
+import ExpressParcel from './pages/services/ExpressParcel';
+import Warehousing from './pages/services/Warehousing';
+import PartTruckload from './pages/services/PartTruckload';
+import FullTruckload from './pages/services/FullTruckload';
+import International from './pages/services/International';
+import TransportOne from './pages/services/TransportOne';
+
+// Solution Pages
+import PersonalCourier from './pages/solutions/PersonalCourier';
+import D2CBrands from './pages/solutions/D2CBrands';
+import B2BEnterprises from './pages/solutions/B2BEnterprises';
+
+// Partner Pages
+import Franchise from './pages/partners/Franchise';
+import DeliveryPartner from './pages/partners/DeliveryPartner';
+import FleetOwner from './pages/partners/FleetOwner';
+
+// Ship Pages
+import BusinessShipment from './pages/ship/BusinessShipment';
+import LocalDelivery from './pages/ship/LocalDelivery';
+import NationalCourier from './pages/ship/NationalCourier';
+import InternationalShipping from './pages/ship/InternationalShipping';
+
+import Track from './pages/Track';
+
+import Navbar from './components/Navbar';
+import HomeSlider from './components/HomeSlider';
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [currentUser, setCurrentUser] = useState<User | null>({
+    id: 'user_jane',
+    name: 'Jane (Customer)',
+    email: 'customer@gmail.com',
+    role: 'customer'
+  });
   const [orders, setOrders] = useState<Order[]>([]);
   const [zones, setZones] = useState<Zone[]>([]);
   const [rateCards, setRateCards] = useState<RateCard[]>([]);
@@ -26,25 +59,41 @@ export default function App() {
 
   // Load initial session on mount
   useEffect(() => {
-    const session = localStorage.getItem('logistics_user_session');
-    if (session) {
-      try {
-        setCurrentUser(JSON.parse(session));
-      } catch (err) {
-        localStorage.removeItem('logistics_user_session');
+    const checkSession = async () => {
+      const token = localStorage.getItem('logistics_jwt_token');
+      if (token) {
+        try {
+          const res = await fetch('/api/auth/me', {
+            headers: { 'Authorization': `Bearer ${token}` }
+          });
+          const data = await res.json();
+          if (res.ok && data.user) {
+            setCurrentUser(data.user);
+          } else {
+            localStorage.removeItem('logistics_jwt_token');
+          }
+        } catch (err) {
+          console.error('Session check failed', err);
+        }
       }
-    }
-    setLoading(false);
+      setLoading(false);
+    };
+    checkSession();
   }, []);
 
   const fetchAllData = async () => {
     try {
+      const token = localStorage.getItem('logistics_jwt_token');
+      if (!token) return; // Wait until logged in to fetch private data
+
+      const headers = { 'Authorization': `Bearer ${token}` };
+
       // 1. Fetch zones
-      const zonesRes = await fetch('/api/zones');
-      if (zonesRes.ok) setZones(await zonesRes.ok ? await zonesRes.json() : []);
+      const zonesRes = await fetch('/api/zones', { headers });
+      if (zonesRes.ok) setZones(await zonesRes.json());
 
       // 2. Fetch rates
-      const ratesRes = await fetch('/api/rates');
+      const ratesRes = await fetch('/api/rates', { headers });
       if (ratesRes.ok) {
         const ratesData = await ratesRes.json();
         setRateCards(ratesData.rateCards);
@@ -52,17 +101,17 @@ export default function App() {
       }
 
       // 3. Fetch all users
-      const usersRes = await fetch('/api/users');
+      const usersRes = await fetch('/api/users', { headers });
       if (usersRes.ok) setAllUsers(await usersRes.json());
 
       // 4. Fetch notifications
-      const notifRes = await fetch('/api/notifications');
+      const notifRes = await fetch('/api/notifications', { headers });
       if (notifRes.ok) setNotifications(await notifRes.json());
 
       // 5. Fetch orders (relative to logged in user role)
       if (currentUser) {
         const ordersUrl = `/api/orders?role=${currentUser.role}&userId=${currentUser.id}`;
-        const ordersRes = await fetch(ordersUrl);
+        const ordersRes = await fetch(ordersUrl, { headers });
         if (ordersRes.ok) setOrders(await ordersRes.json());
       }
     } catch (err) {
@@ -77,14 +126,16 @@ export default function App() {
     return () => clearInterval(interval);
   }, [currentUser]);
 
-  const handleLogin = (user: User) => {
+  const handleLogin = (user: User, token?: string) => {
     setCurrentUser(user);
-    localStorage.setItem('logistics_user_session', JSON.stringify(user));
+    if (token) {
+      localStorage.setItem('logistics_jwt_token', token);
+    }
   };
 
   const handleLogout = () => {
     setCurrentUser(null);
-    localStorage.removeItem('logistics_user_session');
+    localStorage.removeItem('logistics_jwt_token');
   };
 
   // Sandbox Switch User Helper
@@ -96,8 +147,8 @@ export default function App() {
         body: JSON.stringify({ email, password: 'password' })
       });
       const data = await res.json();
-      if (res.ok && data.user) {
-        handleLogin(data.user);
+      if (res.ok && data.token) {
+        handleLogin(data.user, data.token);
       }
     } catch (err) {
       console.error(err);
@@ -106,7 +157,6 @@ export default function App() {
 
   const handleUpdateUserLocally = (updated: User) => {
     setCurrentUser(updated);
-    localStorage.setItem('logistics_user_session', JSON.stringify(updated));
     // Persist status back if we have endpoints, or let local state drive sandbox actions
   };
 
@@ -126,19 +176,23 @@ export default function App() {
       <header className="bg-white border-b border-slate-200 sticky top-0 z-50 shadow-xs">
         <div className="max-w-7xl mx-auto px-4 py-3.5 flex flex-col sm:flex-row justify-between items-center gap-3">
           
-          {/* Logo & Platform Name */}
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-blue-600 text-white rounded font-black text-lg italic shadow-xs">
-              L
-            </div>
-            <div>
-              <h1 className="font-extrabold text-sm text-slate-900 tracking-tight flex items-center gap-2">
-                LogiCore <span className="text-blue-600 font-light">Portal</span>
-              </h1>
-              <span className="text-[10px] text-slate-500 block mt-0.5 font-medium">
-                Simple Zoning & Courier Dispatch
-              </span>
-            </div>
+          {/* Logo, Platform Name & Nav */}
+          <div className="flex items-center gap-8">
+            <Link to="/" className="flex items-center gap-2.5 hover:opacity-80 transition-opacity">
+              <div className="p-2 bg-blue-600 text-white rounded font-black text-lg italic shadow-xs">
+                L
+              </div>
+              <div>
+                <h1 className="font-extrabold text-sm text-slate-900 tracking-tight flex items-center gap-2">
+                  LogiCore <span className="text-blue-600 font-light">Portal</span>
+                </h1>
+                <span className="text-[10px] text-slate-500 block mt-0.5 font-medium">
+                  Simple Zoning & Courier Dispatch
+                </span>
+              </div>
+            </Link>
+            
+            <Navbar />
           </div>
 
           {/* Session Badging & Sandbox controls */}
@@ -190,71 +244,17 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Workspace content */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 lg:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        
-        {/* Workspace info guide / specifications panel */}
-        {showGuide && (
-          <div id="welcome-tutorial-guide" className="lg:col-span-12 bg-blue-50/70 border border-blue-100 rounded-2xl p-5 text-xs text-slate-700 flex flex-col md:flex-row justify-between items-start gap-4 shadow-xs animate-fadeIn">
-            <div className="space-y-2">
-              <h3 className="font-bold text-sm flex items-center gap-1.5 text-blue-900">
-                <BookOpen className="h-4 w-4 text-blue-600" /> Dispatch System Tester Walkthrough Guide
-              </h3>
-              <p className="leading-relaxed text-slate-600">
-                This sandbox demonstrates dynamic zoning, real-time pricing calculation, automatic agent dispatch, and delivery reschedule lifecycles.
-              </p>
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-2.5 text-[11px] text-slate-700 font-medium leading-relaxed">
-                <div className="bg-white p-3 rounded-xl border border-blue-100/50 shadow-2xs">
-                  <span className="font-bold text-blue-900 block mb-1">Step 1: Book Shipment</span>
-                  Switch to <strong>Customer (Jane)</strong>. Fill the order form using a valid area suburb (e.g. <em>Chinatown, Chelsea, Harlem</em>) to trigger zone detection. Select <strong>Estimate Charges</strong> and then <strong>Confirm & Book Order</strong>.
-                </div>
-                <div className="bg-white p-3 rounded-xl border border-blue-100/50 shadow-2xs">
-                  <span className="font-bold text-blue-900 block mb-1">Step 2: Assign Agent</span>
-                  Switch to <strong>System Admin</strong>. Your new shipment appears. Click <strong>Dispatch Actions</strong> &rarr; <strong>Trigger Auto-Assignment Matcher</strong> to auto-assign a nearby active driver.
-                </div>
-                <div className="bg-white p-3 rounded-xl border border-blue-100/50 shadow-2xs">
-                  <span className="font-bold text-blue-900 block mb-1">Step 3: Update Delivery</span>
-                  Switch to <strong>Courier (Alex)</strong>. Locate the assigned order, update status to <strong>Failed</strong> (reason required) to trigger rescheduling! Check the SMS feed on the right.
-                </div>
-                <div className="bg-white p-3 rounded-xl border border-blue-100/50 shadow-2xs">
-                  <span className="font-bold text-blue-900 block mb-1">Step 4: Reschedule Attempt</span>
-                  Switch back to <strong>Customer (Jane)</strong>. Note the Failed warning banner. Click <strong>Reschedule Now</strong> and set a future date. It auto-reassigns to a new courier instantly!
-                </div>
-              </div>
-            </div>
-            <button 
-              onClick={() => setShowGuide(false)}
-              className="text-[10px] text-blue-600 font-bold hover:text-blue-800 hover:underline self-end md:self-start mt-1 shrink-0 cursor-pointer"
-            >
-              Dismiss Guide
-            </button>
-          </div>
-        )}
+      {/* Routing Logic */}
+      <Routes>
+        <Route path="/" element={
+          <main className="flex-1 max-w-7xl w-full mx-auto p-4 lg:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            
+            {/* Promotional Slider */}
+            <HomeSlider />
 
-        {/* Portal Routing switch */}
-        <div className="lg:col-span-8 space-y-6">
-          {!currentUser ? (
-            <AuthScreen onLogin={handleLogin} />
-          ) : (
-            <>
-              {currentUser.role === 'customer' && (
-                <CustomerDashboard 
-                  user={currentUser} 
-                  orders={orders} 
-                  zones={zones} 
-                  onRefreshOrders={fetchAllData} 
-                />
-              )}
-              {currentUser.role === 'agent' && (
-                <AgentDashboard 
-                  user={currentUser} 
-                  orders={orders} 
-                  zones={zones} 
-                  onRefreshOrders={fetchAllData}
-                  onUpdateUser={handleUpdateUserLocally}
-                />
-              )}
-              {currentUser.role === 'admin' && (
+            {/* Portal Routing switch */}
+            <div className="lg:col-span-8 space-y-6">
+              {currentUser?.role === 'admin' ? (
                 <AdminDashboard 
                   user={currentUser} 
                   orders={orders} 
@@ -264,34 +264,66 @@ export default function App() {
                   users={allUsers}
                   onRefreshAll={fetchAllData} 
                 />
+              ) : currentUser?.role === 'agent' ? (
+                <AgentDashboard 
+                  user={currentUser} 
+                  orders={orders} 
+                  zones={zones} 
+                  onRefreshOrders={fetchAllData}
+                  onUpdateUser={handleUpdateUserLocally}
+                />
+              ) : (
+                <CustomerDashboard 
+                  user={currentUser || { id: 'default', name: 'Guest', email: 'guest@logistics.com', role: 'customer' }} 
+                  orders={orders} 
+                  zones={zones} 
+                  onRefreshOrders={fetchAllData} 
+                />
               )}
-            </>
-          )}
-        </div>
+            </div>
 
-        {/* Live Notification feed on the side */}
-        <div className="lg:col-span-4">
-          <NotificationFeed 
-            notifications={notifications} 
-            onRefresh={fetchAllData} 
-          />
-        </div>
+            {/* Live Notification feed on the side */}
+            <div className="lg:col-span-4">
+              <NotificationFeed 
+                notifications={notifications} 
+                onRefresh={fetchAllData} 
+              />
+            </div>
+          </main>
+        } />
+        
+        {/* New Ship Routes */}
+        <Route path="/ship/business" element={<BusinessShipment />} />
+        <Route path="/ship/local" element={<LocalDelivery />} />
+        <Route path="/ship/national" element={<NationalCourier />} />
+        <Route path="/ship/international" element={<InternationalShipping />} />
 
-      </main>
+        {/* New Services Routes */}
+        <Route path="/services/express-parcel" element={<ExpressParcel />} />
+        <Route path="/services/warehousing" element={<Warehousing />} />
+        <Route path="/services/part-truckload" element={<PartTruckload />} />
+        <Route path="/services/full-truckload" element={<FullTruckload />} />
+        <Route path="/services/international" element={<International />} />
+        <Route path="/services/transport-one" element={<TransportOne />} />
+
+        {/* New Solutions Routes */}
+        <Route path="/solutions/personal-courier" element={<PersonalCourier />} />
+        <Route path="/solutions/d2c-brands" element={<D2CBrands />} />
+        <Route path="/solutions/b2b-enterprises" element={<B2BEnterprises />} />
+
+        {/* Partner Routes */}
+        <Route path="/partners/franchise" element={<Franchise />} />
+        <Route path="/partners/delivery-partner" element={<DeliveryPartner />} />
+        <Route path="/partners/fleet-owner" element={<FleetOwner />} />
+        
+        <Route path="/track" element={<Track />} />
+      </Routes>
 
       {/* Dynamic Floating Smart Copilot */}
       <SmartAssistant currentUser={currentUser} />
 
-      {/* Clean footer */}
-      <footer className="bg-white border-t border-slate-200 py-6 mt-12 text-center text-xs text-slate-500 shadow-2xs">
-        <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row justify-between items-center gap-2">
-          <p>&copy; 2026 LogiCore Logistics Platform. All rights reserved.</p>
-          <div className="flex gap-4 text-[10px] text-slate-400 font-medium">
-            <span>Status: Live Simulation</span>
-            <span>Mode: Local Sandbox</span>
-          </div>
-        </div>
-      </footer>
+      {/* Comprehensive Footer */}
+      <Footer />
     </div>
   );
 }

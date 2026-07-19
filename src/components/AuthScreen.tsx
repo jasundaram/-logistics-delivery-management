@@ -3,12 +3,13 @@ import { Truck, Shield, User as UserIcon, LogIn, UserPlus } from 'lucide-react';
 import { User } from '../types';
 
 interface AuthScreenProps {
-  onLogin: (user: User) => void;
+  onLogin: (user: User, token?: string) => void;
 }
 
 export default function AuthScreen({ onLogin }: AuthScreenProps) {
   const [isRegister, setIsRegister] = useState(false);
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [role, setRole] = useState<'customer' | 'agent' | 'admin'>('customer');
   const [error, setError] = useState('');
@@ -31,8 +32,8 @@ export default function AuthScreen({ onLogin }: AuthScreenProps) {
         body: JSON.stringify({ email: presetEmail, password: 'password' })
       });
       const data = await response.json();
-      if (response.ok && data.user) {
-        onLogin(data.user);
+      if (response.ok && data.token) {
+        onLogin(data.user, data.token);
       } else {
         setError(data.error || 'Login failed');
       }
@@ -45,8 +46,8 @@ export default function AuthScreen({ onLogin }: AuthScreenProps) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email) {
-      setError('Please provide an email address');
+    if (!email || !password) {
+      setError('Please provide email and password');
       return;
     }
     setError('');
@@ -62,11 +63,11 @@ export default function AuthScreen({ onLogin }: AuthScreenProps) {
         const res = await fetch('/api/auth/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, name, role })
+          body: JSON.stringify({ email, password, name, role })
         });
         const data = await res.json();
-        if (res.ok && data.user) {
-          onLogin(data.user);
+        if (res.ok && data.token) {
+          onLogin(data.user, data.token);
         } else {
           setError(data.error || 'Registration failed');
         }
@@ -75,13 +76,13 @@ export default function AuthScreen({ onLogin }: AuthScreenProps) {
         const res = await fetch('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password: 'password' })
+          body: JSON.stringify({ email, password })
         });
         const data = await res.json();
-        if (res.ok && data.user) {
-          onLogin(data.user);
+        if (res.ok && data.token) {
+          onLogin(data.user, data.token);
         } else {
-          setError(data.error || 'User not found. Try entering a preset email.');
+          setError(data.error || 'Invalid credentials');
         }
       }
     } catch (err) {
@@ -162,6 +163,18 @@ export default function AuthScreen({ onLogin }: AuthScreenProps) {
               placeholder="e.g. customer@gmail.com"
               className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 text-sm transition-all"
               id="auth-input-email"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1.5">Password</label>
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+              className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 text-sm transition-all"
+              id="auth-input-password"
             />
           </div>
 

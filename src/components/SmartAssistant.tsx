@@ -155,9 +155,10 @@ export default function SmartAssistant({ currentUser }: SmartAssistantProps) {
         text: m.text
       }));
 
+      const token = localStorage.getItem('logistics_jwt_token');
       const res = await fetch('/api/dispatch-assistant/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({
           messages: messageHistory,
           systemInstruction: activeRole.systemPrompt,

@@ -1,65 +1,52 @@
 import express, { Request, Response } from 'express';
 import path from 'path';
-import fs from 'fs';
-import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
-import { DatabaseState, User, Zone, RateCard, Order, TrackingHistoryLog, NotificationLog } from './src/types';
+import { PrismaClient } from '@prisma/client';
+import { NotificationService } from './src/services/NotificationService';
+import jwt from 'jsonwebtoken';
+import bcrypt from 'bcryptjs';
 
+const JWT_SECRET = process.env.JWT_SECRET || 'fallback-secret-key-for-dev';const prisma = new PrismaClient();
 
-const DB_PATH = path.join(process.cwd(), 'data.json');
-
-// Helper to load DB
-function loadDb(): DatabaseState {
-  if (!fs.existsSync(DB_PATH)) {
-    const defaultState: DatabaseState = {
-      users: [
-        { id: 'u-admin', email: 'admin@logistics.com', name: 'System Admin', role: 'admin' },
-        { id: 'u-cust1', email: 'customer@gmail.com', name: 'Jane Doe', role: 'customer' },
-        { id: 'u-cust2', email: 'b2bclient@techcorp.com', name: 'TechCorp Solutions', role: 'customer' },
-        { id: 'u-agent1', email: 'agent1@delivery.com', name: 'Alex Carrier', role: 'agent', currentZone: 'Downtown', status: 'available', latitude: 40.7128, longitude: -74.0060 },
-        { id: 'u-agent2', email: 'agent2@delivery.com', name: 'Bob Dispatch', role: 'agent', currentZone: 'Westside', status: 'available', latitude: 40.7282, longitude: -74.0776 },
-        { id: 'u-agent3', email: 'agent3@delivery.com', name: 'Charlie Express', role: 'agent', currentZone: 'Uptown', status: 'available', latitude: 40.8116, longitude: -73.9465 },
-      ],
-      zones: [
-        { id: 'z-1', name: 'Downtown', coverageAreas: ['Downtown', 'Financial District', 'Chinatown', 'Soho'] },
-        { id: 'z-2', name: 'Westside', coverageAreas: ['Westside', 'Chelsea', 'Hells Kitchen', 'Hudson Yards'] },
-        { id: 'z-3', name: 'Uptown', coverageAreas: ['Uptown', 'Harlem', 'Central Park', 'Upper East Side'] },
-      ],
-      rateCards: [
-        { id: 'r-1', zoneType: 'intra', orderType: 'B2C', baseRate: 50, baseWeightLimit: 2, perKgRate: 10 },
-        { id: 'r-2', zoneType: 'intra', orderType: 'B2B', baseRate: 120, baseWeightLimit: 5, perKgRate: 8 },
-        { id: 'r-3', zoneType: 'inter', orderType: 'B2C', baseRate: 100, baseWeightLimit: 2, perKgRate: 15 },
-        { id: 'r-4', zoneType: 'inter', orderType: 'B2B', baseRate: 250, baseWeightLimit: 5, perKgRate: 12 },
-      ],
-      surchargeConfig: {
-        codSurchargeB2B: 50,
-        codSurchargeB2C: 20
-      },
-      orders: [],
-      notifications: []
-    };
-    fs.writeFileSync(DB_PATH, JSON.stringify(defaultState, null, 2), 'utf-8');
-    return defaultState;
-  }
-  return JSON.parse(fs.readFileSync(DB_PATH, 'utf-8'));
+// Simulated SMS/Email sender
+async function sendSimulatedNotification(orderId: string, type: string, recipient: string, message: string) {
+  const newNotif = await prisma.notificationLog.create({
+    data: {
+      orderId,
+      type,
+      recipient,
+      message,
+    }
+  });
+  console.log(`[SIMULATED ${type}] To: ${recipient} | Msg: ${message}`);
 }
 
-// Helper to save DB
-function saveDb(state: DatabaseState) {
-  fs.writeFileSync(DB_PATH, JSON.stringify(state, null, 2), 'utf-8');
+// Notify customer at every step
+async function notifyCustomerOfStatusChange(order: any, originalStatus: string) {
+  const customerEmail = order.customerEmail || 'customer@example.com';
+  const recipientLabel = order.customerName;
+  
+  const emailMsg = `Hello ${recipientLabel}, your package from ${order.pickupAddress} to ${order.dropAddress} (ID: ${order.id}) status has updated from "${originalStatus}" to "${order.status}". Track details in your app portal.`;
+  const smsMsg = `Delivery Msg: Order ${order.id} is now [${order.status}]. Track live here!`;
+  
+  await sendSimulatedNotification(order.id, 'Email', customerEmail, emailMsg);
+  await sendSimulatedNotification(order.id, 'SMS', customerEmail, smsMsg);
+  
+  // Trigger Production Notification Service
+  NotificationService.sendEmail(customerEmail, `Order Status Update: ${order.id}`, emailMsg);
+  NotificationService.sendSMS(order.customerPhone || '+919876543210', smsMsg);
 }
 
 // Zone detection logic
-function detectZone(area: string, zones: Zone[]): string {
+function detectZone(area: string, zones: any[]): string {
   const normalizedArea = area.trim().toLowerCase();
   for (const zone of zones) {
-    const match = zone.coverageAreas.some(cov => cov.toLowerCase() === normalizedArea || normalizedArea.includes(cov.toLowerCase()));
+    const match = zone.coverageAreas.some((cov: any) => cov.name.toLowerCase() === normalizedArea || normalizedArea.includes(cov.name.toLowerCase()));
     if (match) {
       return zone.name;
     }
   }
-  // Fallback: If no match, check if any zone name is inside the area text
   for (const zone of zones) {
     if (normalizedArea.includes(zone.name.toLowerCase())) {
       return zone.name;
@@ -68,165 +55,220 @@ function detectZone(area: string, zones: Zone[]): string {
   return 'Unknown Zone';
 }
 
-// Simulated SMS/Email sender
-function sendSimulatedNotification(orderId: string, type: 'Email' | 'SMS', recipient: string, message: string) {
-  const db = loadDb();
-  const newNotification: NotificationLog = {
-    id: `notif-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-    timestamp: new Date().toISOString(),
-    orderId,
-    type,
-    recipient,
-    message
-  };
-  db.notifications.unshift(newNotification);
-  saveDb(db);
-  console.log(`[SIMULATED ${type}] To: ${recipient} | Msg: ${message}`);
-}
-
-// Notify customer at every step
-function notifyCustomerOfStatusChange(order: Order, originalStatus: string) {
-  const customerEmail = order.customerEmail || 'customer@example.com';
-  const recipientLabel = order.customerName;
-  
-  const emailMsg = `Hello ${recipientLabel}, your package from ${order.pickupAddress} to ${order.dropAddress} (ID: ${order.id}) status has updated from "${originalStatus}" to "${order.status}". Track details in your app portal.`;
-  const smsMsg = `Delivery Msg: Order ${order.id} is now [${order.status}]. Track live here!`;
-  
-  sendSimulatedNotification(order.id, 'Email', customerEmail, emailMsg);
-  sendSimulatedNotification(order.id, 'SMS', customerEmail, smsMsg);
-}
-
 async function startServer() {
   const app = express();
   const PORT = 3000;
 
   app.use(express.json());
 
-  // API Routes
-  
-  // 1. Auth Login
-  app.post('/api/auth/login', (req: Request, res: Response) => {
-    const { email, password } = req.body;
-    const db = loadDb();
+  // JWT Middleware
+  const authenticateToken = (req: Request, res: Response, next: express.NextFunction) => {
+    const authHeader = req.headers['authorization'];
+    const token = authHeader && authHeader.split(' ')[1];
     
-    // Look for user by email (case-insensitive)
-    const user = db.users.find(u => u.email.toLowerCase() === email.toLowerCase());
-    if (!user) {
+    if (!token) return res.status(401).json({ error: 'Access Denied: No token provided' });
+
+    jwt.verify(token, JWT_SECRET, (err: any, user: any) => {
+      if (err) return res.status(403).json({ error: 'Invalid or expired token' });
+      (req as any).user = user;
+      next();
+    });
+  };
+
+  // 1. Auth Login
+  app.post('/api/auth/login', async (req: Request, res: Response) => {
+    const { email, password } = req.body;
+    const user = await prisma.user.findFirst({
+      where: {
+        email: { equals: email }
+      }
+    });
+    
+    let finalUser = user;
+    if (!finalUser) {
+      const allUsers = await prisma.user.findMany();
+      finalUser = allUsers.find(u => u.email.toLowerCase() === email.toLowerCase()) || null;
+    }
+
+    if (!finalUser) {
       res.status(401).json({ error: 'User not found. Try admin@logistics.com, customer@gmail.com, or agent1@delivery.com' });
       return;
     }
+
+    const validPassword = await bcrypt.compare(password, finalUser.password);
+    if (!validPassword) {
+      res.status(401).json({ error: 'Invalid password' });
+      return;
+    }
+
+    const token = jwt.sign({ id: finalUser.id, role: finalUser.role }, JWT_SECRET, { expiresIn: '24h' });
     
-    // For simplicity of prototype, password matches the role or name or simple check
-    // We let them in with any password or match name/role
-    res.json({ user });
+    // Omit password from response
+    const { password: _, ...userWithoutPassword } = finalUser;
+    res.json({ user: userWithoutPassword, token });
+  });
+
+  // 1.5. Auth Me
+  app.get('/api/auth/me', authenticateToken, async (req: Request, res: Response) => {
+    const userId = (req as any).user.id;
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    const { password: _, ...userWithoutPassword } = user;
+    res.json({ user: userWithoutPassword });
   });
 
   // 2. Auth Register
-  app.post('/api/auth/register', (req: Request, res: Response) => {
-    const { email, name, role } = req.body;
-    if (!email || !name || !role) {
+  app.post('/api/auth/register', async (req: Request, res: Response) => {
+    const { email, name, role, password } = req.body;
+    if (!email || !name || !role || !password) {
       res.status(400).json({ error: 'Missing required registration parameters.' });
       return;
     }
     
-    const db = loadDb();
-    const existing = db.users.find(u => u.email.toLowerCase() === email.toLowerCase());
+    const existing = await prisma.user.findFirst({ where: { email } });
     if (existing) {
       res.status(400).json({ error: 'User with this email already exists.' });
       return;
     }
     
-    const newUser: User = {
-      id: `u-${Date.now()}`,
-      email,
-      name,
-      role: role as 'admin' | 'customer' | 'agent',
-      status: role === 'agent' ? 'available' : undefined,
-      currentZone: role === 'agent' ? 'Downtown' : undefined
-    };
+    const hashedPassword = await bcrypt.hash(password, 10);
+
+    const newUser = await prisma.user.create({
+      data: {
+        email,
+        password: hashedPassword,
+        name,
+        role,
+        status: role === 'agent' ? 'available' : null,
+        currentZone: role === 'agent' ? 'Downtown' : null
+      }
+    });
     
-    db.users.push(newUser);
-    saveDb(db);
-    res.json({ user: newUser });
+    const token = jwt.sign({ id: newUser.id, role: newUser.role }, JWT_SECRET, { expiresIn: '24h' });
+    
+    const { password: _, ...userWithoutPassword } = newUser;
+    res.json({ user: userWithoutPassword, token });
   });
 
   // 3. Get all users
-  app.get('/api/users', (req: Request, res: Response) => {
-    const db = loadDb();
-    res.json(db.users);
+  app.get('/api/users', authenticateToken, async (req: Request, res: Response) => {
+    const users = await prisma.user.findMany();
+    const safeUsers = users.map(u => {
+      const { password, ...safeUser } = u;
+      return safeUser;
+    });
+    res.json(safeUsers);
   });
 
   // 4. Get all zones
-  app.get('/api/zones', (req: Request, res: Response) => {
-    const db = loadDb();
-    res.json(db.zones);
+  app.get('/api/zones', authenticateToken, async (req: Request, res: Response) => {
+    const zones = await prisma.zone.findMany({ include: { coverageAreas: true } });
+    const formattedZones = zones.map(z => ({
+      ...z,
+      coverageAreas: z.coverageAreas.map(c => c.name)
+    }));
+    res.json(formattedZones);
   });
 
   // 5. Create or Update Zone
-  app.post('/api/zones', (req: Request, res: Response) => {
+  app.post('/api/zones', authenticateToken, async (req: Request, res: Response) => {
     const { id, name, coverageAreas } = req.body;
     if (!name || !Array.isArray(coverageAreas)) {
       res.status(400).json({ error: 'Missing zone name or coverageAreas array.' });
       return;
     }
     
-    const db = loadDb();
     if (id) {
-      const idx = db.zones.findIndex(z => z.id === id);
-      if (idx !== -1) {
-        db.zones[idx] = { id, name, coverageAreas };
-      }
+      await prisma.zone.update({
+        where: { id },
+        data: {
+          name,
+          coverageAreas: {
+            deleteMany: {},
+            create: coverageAreas.map((area: string) => ({ name: area }))
+          }
+        }
+      });
     } else {
-      const newZone: Zone = {
-        id: `z-${Date.now()}`,
-        name,
-        coverageAreas
-      };
-      db.zones.push(newZone);
+      await prisma.zone.create({
+        data: {
+          name,
+          coverageAreas: {
+            create: coverageAreas.map((area: string) => ({ name: area }))
+          }
+        }
+      });
     }
     
-    saveDb(db);
-    res.json(db.zones);
+    const zones = await prisma.zone.findMany({ include: { coverageAreas: true } });
+    const formattedZones = zones.map(z => ({
+      ...z,
+      coverageAreas: z.coverageAreas.map(c => c.name)
+    }));
+    res.json(formattedZones);
   });
 
   // Delete Zone
-  app.delete('/api/zones/:id', (req: Request, res: Response) => {
-    const db = loadDb();
-    db.zones = db.zones.filter(z => z.id !== req.params.id);
-    saveDb(db);
-    res.json({ success: true, zones: db.zones });
+  app.delete('/api/zones/:id', authenticateToken, async (req: Request, res: Response) => {
+    await prisma.zone.delete({ where: { id: req.params.id } });
+    const zones = await prisma.zone.findMany({ include: { coverageAreas: true } });
+    const formattedZones = zones.map(z => ({
+      ...z,
+      coverageAreas: z.coverageAreas.map(c => c.name)
+    }));
+    res.json({ success: true, zones: formattedZones });
   });
 
   // 6. Get rate configurations
-  app.get('/api/rates', (req: Request, res: Response) => {
-    const db = loadDb();
-    res.json({
-      rateCards: db.rateCards,
-      surchargeConfig: db.surchargeConfig
-    });
+  app.get('/api/rates', authenticateToken, async (req: Request, res: Response) => {
+    const rateCards = await prisma.rateCard.findMany();
+    const surchargeConfig = await prisma.surchargeConfig.findFirst();
+    res.json({ rateCards, surchargeConfig });
   });
 
   // 7. Update Rate Configurations
-  app.post('/api/rates', (req: Request, res: Response) => {
+  app.post('/api/rates', authenticateToken, async (req: Request, res: Response) => {
     const { rateCards, surchargeConfig } = req.body;
-    const db = loadDb();
     
     if (rateCards && Array.isArray(rateCards)) {
-      db.rateCards = rateCards;
+      await prisma.rateCard.deleteMany();
+      for (const rc of rateCards) {
+        await prisma.rateCard.create({ data: { ...rc, id: undefined } });
+      }
     }
     if (surchargeConfig) {
-      db.surchargeConfig = surchargeConfig;
+      const existing = await prisma.surchargeConfig.findFirst();
+      if (existing) {
+        await prisma.surchargeConfig.update({
+          where: { id: existing.id },
+          data: {
+            codSurchargeB2B: surchargeConfig.codSurchargeB2B,
+            codSurchargeB2C: surchargeConfig.codSurchargeB2C
+          }
+        });
+      } else {
+        await prisma.surchargeConfig.create({
+          data: {
+            codSurchargeB2B: surchargeConfig.codSurchargeB2B,
+            codSurchargeB2C: surchargeConfig.codSurchargeB2C
+          }
+        });
+      }
     }
     
-    saveDb(db);
+    const updatedRates = await prisma.rateCard.findMany();
+    const updatedSurcharge = await prisma.surchargeConfig.findFirst();
     res.json({
-      rateCards: db.rateCards,
-      surchargeConfig: db.surchargeConfig
+      rateCards: updatedRates,
+      surchargeConfig: updatedSurcharge
     });
   });
 
   // 8. Order Charge Calculation API
-  app.post('/api/orders/calculate', (req: Request, res: Response) => {
+  app.post('/api/orders/calculate', authenticateToken, async (req: Request, res: Response) => {
     const { pickupArea, dropArea, length, width, height, actualWeight, orderType, paymentType } = req.body;
     
     if (!pickupArea || !dropArea || !length || !width || !height || !actualWeight || !orderType || !paymentType) {
@@ -234,36 +276,35 @@ async function startServer() {
       return;
     }
     
-    const db = loadDb();
-    
-    // Detect zones
-    const pZone = detectZone(pickupArea, db.zones);
-    const dZone = detectZone(dropArea, db.zones);
+    const zones = await prisma.zone.findMany({ include: { coverageAreas: true } });
+    const pZone = detectZone(pickupArea, zones);
+    const dZone = detectZone(dropArea, zones);
     
     const isIntra = (pZone === dZone && pZone !== 'Unknown Zone');
     const zoneType = isIntra ? 'intra' : 'inter';
     
-    // Volumetric Weight: L * B * H / 5000
     const volWeight = parseFloat(((length * width * height) / 5000).toFixed(2));
     const chargeableWeight = Math.max(actualWeight, volWeight);
     
-    // Look up correct rate card
-    const rateCard = db.rateCards.find(rc => rc.zoneType === zoneType && rc.orderType === orderType);
+    const rateCard = await prisma.rateCard.findFirst({
+      where: { zoneType, orderType }
+    });
     
     if (!rateCard) {
       res.status(404).json({ error: `No rate card configured for ${zoneType} zone type with order type ${orderType}.` });
       return;
     }
     
-    // Weight surplus charge
     const baseWeightLimit = rateCard.baseWeightLimit;
     const extraWeight = Math.max(0, chargeableWeight - baseWeightLimit);
     const weightSurplusCharge = parseFloat((extraWeight * rateCard.perKgRate).toFixed(2));
     
-    // COD surcharge
     let codSurcharge = 0;
     if (paymentType === 'COD') {
-      codSurcharge = orderType === 'B2B' ? db.surchargeConfig.codSurchargeB2B : db.surchargeConfig.codSurchargeB2C;
+      const config = await prisma.surchargeConfig.findFirst();
+      if (config) {
+        codSurcharge = orderType === 'B2B' ? config.codSurchargeB2B : config.codSurchargeB2C;
+      }
     }
     
     const totalCharge = parseFloat((rateCard.baseRate + weightSurplusCharge + codSurcharge).toFixed(2));
@@ -282,23 +323,11 @@ async function startServer() {
   });
 
   // 9. Create Order
-  app.post('/api/orders', (req: Request, res: Response) => {
+  app.post('/api/orders', authenticateToken, async (req: Request, res: Response) => {
     const {
-      customerId,
-      customerName,
-      customerEmail,
-      pickupAddress,
-      pickupArea,
-      dropAddress,
-      dropArea,
-      length,
-      width,
-      height,
-      actualWeight,
-      orderType,
-      paymentType,
-      actorName,
-      actorRole
+      customerId, customerName, customerEmail, pickupAddress, pickupArea,
+      dropAddress, dropArea, length, width, height, actualWeight,
+      orderType, paymentType, actorName, actorRole
     } = req.body;
     
     if (!customerId || !pickupAddress || !pickupArea || !dropAddress || !dropArea || !length || !width || !height || !actualWeight || !orderType || !paymentType) {
@@ -306,19 +335,16 @@ async function startServer() {
       return;
     }
     
-    const db = loadDb();
-    
-    // Detect zones
-    const pZone = detectZone(pickupArea, db.zones);
-    const dZone = detectZone(dropArea, db.zones);
+    const zones = await prisma.zone.findMany({ include: { coverageAreas: true } });
+    const pZone = detectZone(pickupArea, zones);
+    const dZone = detectZone(dropArea, zones);
     const isIntra = (pZone === dZone && pZone !== 'Unknown Zone');
     const zoneType = isIntra ? 'intra' : 'inter';
     
-    // Calculate weight & rates
     const volWeight = parseFloat(((length * width * height) / 5000).toFixed(2));
     const chargeableWeight = Math.max(actualWeight, volWeight);
-    const rateCard = db.rateCards.find(rc => rc.zoneType === zoneType && rc.orderType === orderType);
     
+    const rateCard = await prisma.rateCard.findFirst({ where: { zoneType, orderType } });
     if (!rateCard) {
       res.status(404).json({ error: 'No suitable rate card found to calculate order cost.' });
       return;
@@ -330,108 +356,112 @@ async function startServer() {
     
     let codSurcharge = 0;
     if (paymentType === 'COD') {
-      codSurcharge = orderType === 'B2B' ? db.surchargeConfig.codSurchargeB2B : db.surchargeConfig.codSurchargeB2C;
+      const config = await prisma.surchargeConfig.findFirst();
+      if (config) {
+        codSurcharge = orderType === 'B2B' ? config.codSurchargeB2B : config.codSurchargeB2C;
+      }
     }
     
     const totalCharge = parseFloat((rateCard.baseRate + weightSurplusCharge + codSurcharge).toFixed(2));
     
-    const creatorUser = db.users.find(u => u.id === customerId) || { name: customerName, email: customerEmail || '' };
+    let creatorUser = await prisma.user.findUnique({ where: { id: customerId } });
+    const finalName = creatorUser ? creatorUser.name : customerName;
+    const finalEmail = creatorUser ? creatorUser.email : (customerEmail || '');
     
-    const newOrder: Order = {
-      id: `ORD-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`,
-      customerId,
-      customerName: creatorUser.name,
-      customerEmail: creatorUser.email,
-      pickupAddress,
-      pickupArea,
-      pickupZone: pZone,
-      dropAddress,
-      dropArea,
-      dropZone: dZone,
-      length: Number(length),
-      width: Number(width),
-      height: Number(height),
-      actualWeight: Number(actualWeight),
-      volumetricWeight: volWeight,
-      chargeableWeight,
-      orderType,
-      paymentType,
-      baseRate: rateCard.baseRate,
-      weightSurplusCharge,
-      codSurcharge,
-      totalCharge,
-      status: 'Created',
-      rescheduleCount: 0,
-      trackingHistory: [
-        {
-          id: `log-${Date.now()}-1`,
-          timestamp: new Date().toISOString(),
-          status: 'Created',
-          actor: actorName || creatorUser.name,
-          actorRole: actorRole || 'customer',
-          comment: 'Order placed in system.'
+    const newOrder = await prisma.order.create({
+      data: {
+        id: `ORD-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`,
+        awb: `AWB-${Date.now().toString().slice(-8)}`,
+        lrn: `LRN-${Math.floor(10000000 + Math.random() * 90000000)}`,
+        customerId,
+        customerName: finalName,
+        customerEmail: finalEmail,
+        customerPhone: req.body.customerPhone || null,
+        pickupAddress,
+        pickupArea,
+        pickupZone: pZone,
+        dropAddress,
+        dropArea,
+        dropZone: dZone,
+        length: Number(length),
+        width: Number(width),
+        height: Number(height),
+        actualWeight: Number(actualWeight),
+        volumetricWeight: volWeight,
+        chargeableWeight,
+        orderType,
+        paymentType,
+        baseRate: rateCard.baseRate,
+        weightSurplusCharge,
+        codSurcharge,
+        totalCharge,
+        status: 'Created',
+        paymentStatus: paymentType.toLowerCase() === 'prepaid' ? 'pending' : 'not_applicable',
+        dropLatitude: 28.6139 + (Math.random() * 0.05 - 0.025),
+        dropLongitude: 77.2090 + (Math.random() * 0.05 - 0.025),
+        rescheduleCount: 0,
+        trackingHistory: {
+          create: [{
+            status: 'Created',
+            actor: actorName || finalName,
+            actorRole: actorRole || 'customer',
+            comment: 'Order placed in system.'
+          }]
         }
-      ],
-      createdAt: new Date().toISOString()
-    };
+      },
+      include: { trackingHistory: true, notifications: true }
+    });
     
-    db.orders.unshift(newOrder);
-    saveDb(db);
+    await sendSimulatedNotification(newOrder.id, 'Email', newOrder.customerEmail, `Your order ${newOrder.id} has been created successfully. Total Charge: $${newOrder.totalCharge}.`);
+    await sendSimulatedNotification(newOrder.id, 'SMS', newOrder.customerEmail, `Order ${newOrder.id} created! Cost: $${newOrder.totalCharge}. Track at portal.`);
     
-    // Initial Notifications
-    sendSimulatedNotification(newOrder.id, 'Email', newOrder.customerEmail, `Your order ${newOrder.id} has been created successfully. Total Charge: $${newOrder.totalCharge}.`);
-    sendSimulatedNotification(newOrder.id, 'SMS', newOrder.customerEmail, `Order ${newOrder.id} created! Cost: $${newOrder.totalCharge}. Track at portal.`);
-    
-    res.json(newOrder);
+    // Trigger Production Notification Service
+    NotificationService.sendEmail(newOrder.customerEmail, `Order Created: ${newOrder.id}`, `Your order ${newOrder.id} has been created. Total: $${newOrder.totalCharge}`);
+    NotificationService.sendSMS(newOrder.customerPhone || '+919876543210', `LogiCore: Order ${newOrder.id} created!`);
+
+    // Fetch it again to include the notifications just created
+    const createdOrder = await prisma.order.findUnique({ where: { id: newOrder.id }, include: { trackingHistory: true, notifications: true } });
+    res.json(createdOrder);
   });
 
   // 10. Get Orders
-  app.get('/api/orders', (req: Request, res: Response) => {
+  app.get('/api/orders', authenticateToken, async (req: Request, res: Response) => {
     const { role, userId } = req.query;
-    const db = loadDb();
     
-    let filteredOrders = db.orders;
-    
+    let filter = {};
     if (role === 'customer' && userId) {
-      filteredOrders = filteredOrders.filter(o => o.customerId === userId);
+      filter = { customerId: userId };
     } else if (role === 'agent' && userId) {
-      filteredOrders = filteredOrders.filter(o => o.agentId === userId);
+      filter = { agentId: userId };
     }
     
-    res.json(filteredOrders);
+    const orders = await prisma.order.findMany({
+      where: filter,
+      include: { trackingHistory: { orderBy: { timestamp: 'desc' } }, notifications: { orderBy: { timestamp: 'desc' } } },
+      orderBy: { createdAt: 'desc' }
+    });
+    
+    res.json(orders);
   });
 
-  // 11. Assign Agent (Manual or Intelligent Auto-Assignment)
-  app.post('/api/orders/:id/assign', (req: Request, res: Response) => {
+  // 11. Assign Agent
+  app.post('/api/orders/:id/assign', authenticateToken, async (req: Request, res: Response) => {
     const { id } = req.params;
-    const { agentId, mode } = req.body; // mode: 'manual' or 'auto'
+    const { agentId, mode } = req.body;
     
-    const db = loadDb();
-    const orderIdx = db.orders.findIndex(o => o.id === id);
-    if (orderIdx === -1) {
+    const order = await prisma.order.findUnique({ where: { id } });
+    if (!order) {
       res.status(404).json({ error: 'Order not found.' });
       return;
     }
     
-    const order = db.orders[orderIdx];
-    let assignedAgent: User | undefined;
-    
+    let assignedAgent;
     if (mode === 'manual' && agentId) {
-      assignedAgent = db.users.find(u => u.id === agentId && u.role === 'agent');
+      assignedAgent = await prisma.user.findFirst({ where: { id: agentId, role: 'agent' } });
     } else if (mode === 'auto') {
-      // Dynamic Intelligent Auto-Assignment:
-      // 1. Look for agents whose currentZone matches pickupZone AND are available
-      const availableAgents = db.users.filter(u => u.role === 'agent' && u.status === 'available');
+      const availableAgents = await prisma.user.findMany({ where: { role: 'agent', status: 'available' } });
       if (availableAgents.length > 0) {
-        // Try same zone first
-        const sameZoneAgent = availableAgents.find(u => u.currentZone === order.pickupZone);
-        if (sameZoneAgent) {
-          assignedAgent = sameZoneAgent;
-        } else {
-          // If no agent in same zone, assign nearest agent. Since coordinate mock-up exists,
-          // we can assume a pickup coordinate or select the first available agent.
-          assignedAgent = availableAgents[0];
-        }
+        assignedAgent = availableAgents.find(u => u.currentZone === order.pickupZone) || availableAgents[0];
       }
     }
     
@@ -440,38 +470,61 @@ async function startServer() {
       return;
     }
     
-    // Update order
     const prevStatus = order.status;
-    order.agentId = assignedAgent.id;
-    order.agentName = assignedAgent.name;
-    order.status = 'Assigned';
     
-    // Set agent to busy
-    const agentIdx = db.users.findIndex(u => u.id === assignedAgent!.id);
-    if (agentIdx !== -1) {
-      db.users[agentIdx].status = 'busy';
-    }
-    
-    // Add tracking history
-    order.trackingHistory.push({
-      id: `log-${Date.now()}-assign`,
-      timestamp: new Date().toISOString(),
-      status: 'Assigned',
-      actor: 'System Admin',
-      actorRole: 'admin',
-      comment: `Agent ${assignedAgent.name} assigned intelligently via ${mode} mode.`
+    await prisma.user.update({
+      where: { id: assignedAgent.id },
+      data: { status: 'busy' }
     });
     
-    db.orders[orderIdx] = order;
-    saveDb(db);
+    const updatedOrder = await prisma.order.update({
+      where: { id },
+      data: {
+        agentId: assignedAgent.id,
+        agentName: assignedAgent.name,
+        status: 'Assigned',
+        trackingHistory: {
+          create: [{
+            status: 'Assigned',
+            actor: 'System Admin',
+            actorRole: 'admin',
+            comment: `Agent ${assignedAgent.name} assigned intelligently via ${mode} mode.`
+          }]
+        }
+      },
+      include: { trackingHistory: { orderBy: { timestamp: 'desc' } }, notifications: { orderBy: { timestamp: 'desc' } } }
+    });
     
-    notifyCustomerOfStatusChange(order, prevStatus);
+    await notifyCustomerOfStatusChange(updatedOrder, prevStatus);
     
-    res.json(order);
+    const finalOrder = await prisma.order.findUnique({ where: { id }, include: { trackingHistory: { orderBy: { timestamp: 'desc' } }, notifications: { orderBy: { timestamp: 'desc' } } } });
+    res.json(finalOrder);
   });
 
-  // 12. Update Order Status (Agent updates or Admin override)
-  app.post('/api/orders/:id/status', (req: Request, res: Response) => {
+  // 12.5 Process Payment (Mock Stripe Endpoint)
+  app.post('/api/orders/:id/pay', authenticateToken, async (req: Request, res: Response) => {
+    const { id } = req.params;
+    
+    const updated = await prisma.order.update({
+      where: { id },
+      data: { paymentStatus: 'paid' }
+    });
+
+    await prisma.trackingHistoryLog.create({
+      data: {
+        orderId: id,
+        status: 'payment_received',
+        actor: 'Stripe Gateway (Mock)',
+        actorRole: 'system',
+        comment: 'Online payment processed successfully via Stripe.'
+      }
+    });
+    
+    res.json(updated);
+  });
+
+  // 12. Update Order Status
+  app.post('/api/orders/:id/status', authenticateToken, async (req: Request, res: Response) => {
     const { id } = req.params;
     const { status, comment, actorName, actorRole } = req.body;
     
@@ -480,45 +533,44 @@ async function startServer() {
       return;
     }
     
-    const db = loadDb();
-    const orderIdx = db.orders.findIndex(o => o.id === id);
-    if (orderIdx === -1) {
+    const order = await prisma.order.findUnique({ where: { id } });
+    if (!order) {
       res.status(404).json({ error: 'Order not found.' });
       return;
     }
     
-    const order = db.orders[orderIdx];
     const prevStatus = order.status;
-    order.status = status;
     
-    // Add history
-    order.trackingHistory.push({
-      id: `log-${Date.now()}-${status}`,
-      timestamp: new Date().toISOString(),
-      status,
-      actor: actorName || 'System',
-      actorRole: actorRole || 'agent',
-      comment: comment || `Status updated to ${status}`
-    });
-    
-    // If completed (Delivered or Failed), release agent back to available
     if ((status === 'Delivered' || status === 'Failed') && order.agentId) {
-      const agentIdx = db.users.findIndex(u => u.id === order.agentId);
-      if (agentIdx !== -1) {
-        db.users[agentIdx].status = 'available';
-      }
+      await prisma.user.update({
+        where: { id: order.agentId },
+        data: { status: 'available' }
+      });
     }
     
-    db.orders[orderIdx] = order;
-    saveDb(db);
+    const updatedOrder = await prisma.order.update({
+      where: { id },
+      data: {
+        status,
+        trackingHistory: {
+          create: [{
+            status,
+            actor: actorName || 'System',
+            actorRole: actorRole || 'agent',
+            comment: comment || `Status updated to ${status}`
+          }]
+        }
+      }
+    });
     
-    notifyCustomerOfStatusChange(order, prevStatus);
+    await notifyCustomerOfStatusChange(updatedOrder, prevStatus);
     
-    res.json(order);
+    const finalOrder = await prisma.order.findUnique({ where: { id }, include: { trackingHistory: { orderBy: { timestamp: 'desc' } }, notifications: { orderBy: { timestamp: 'desc' } } } });
+    res.json(finalOrder);
   });
 
-  // 13. Reschedule Delivery (Failed delivery flow)
-  app.post('/api/orders/:id/reschedule', (req: Request, res: Response) => {
+  // 13. Reschedule Delivery
+  app.post('/api/orders/:id/reschedule', authenticateToken, async (req: Request, res: Response) => {
     const { id } = req.params;
     const { newDate, comments } = req.body;
     
@@ -527,85 +579,85 @@ async function startServer() {
       return;
     }
     
-    const db = loadDb();
-    const orderIdx = db.orders.findIndex(o => o.id === id);
-    if (orderIdx === -1) {
+    const order = await prisma.order.findUnique({ where: { id } });
+    if (!order) {
       res.status(404).json({ error: 'Order not found.' });
       return;
     }
     
-    const order = db.orders[orderIdx];
     if (order.status !== 'Failed') {
       res.status(400).json({ error: 'Only failed deliveries can be rescheduled.' });
       return;
     }
     
     const prevStatus = order.status;
-    order.rescheduleDate = newDate;
-    order.rescheduleCount += 1;
-    
-    // Agent is reassigned for the rescheduled attempt
-    // First, clear the previous agent assignment so a new one is designated
     const oldAgentId = order.agentId;
-    order.agentId = undefined;
-    order.agentName = undefined;
     
-    // Set status to 'Created' or 'Assigned' and attempt intelligent auto-assignment
-    order.status = 'Created';
-    
-    // Add tracking history
-    order.trackingHistory.push({
-      id: `log-${Date.now()}-resched`,
-      timestamp: new Date().toISOString(),
-      status: 'Created',
-      actor: order.customerName,
-      actorRole: 'customer',
-      comment: `Delivery rescheduled to ${newDate}. Notes: ${comments || 'None'}. Previous agent unassigned for reassignment.`
+    await prisma.order.update({
+      where: { id },
+      data: {
+        rescheduleDate: newDate,
+        rescheduleCount: { increment: 1 },
+        agentId: null,
+        agentName: null,
+        status: 'Created',
+        trackingHistory: {
+          create: [{
+            status: 'Created',
+            actor: order.customerName,
+            actorRole: 'customer',
+            comment: `Delivery rescheduled to ${newDate}. Notes: ${comments || 'None'}. Previous agent unassigned for reassignment.`
+          }]
+        }
+      }
     });
     
-    // Try to auto-assign a new available agent immediately
-    const availableAgents = db.users.filter(u => u.role === 'agent' && u.status === 'available' && u.id !== oldAgentId);
-    let assignedAgent = availableAgents.find(u => u.currentZone === order.pickupZone);
-    if (!assignedAgent && availableAgents.length > 0) {
-      assignedAgent = availableAgents[0];
+    // Auto assign new agent
+    const availableAgents = await prisma.user.findMany({ where: { role: 'agent', status: 'available' } });
+    const agentsOtherThanOld = availableAgents.filter(u => u.id !== oldAgentId);
+    let assignedAgent = agentsOtherThanOld.find(u => u.currentZone === order.pickupZone);
+    if (!assignedAgent && agentsOtherThanOld.length > 0) {
+      assignedAgent = agentsOtherThanOld[0];
     }
     
     if (assignedAgent) {
-      order.agentId = assignedAgent.id;
-      order.agentName = assignedAgent.name;
-      order.status = 'Assigned';
-      
-      const agentIdx = db.users.findIndex(u => u.id === assignedAgent.id);
-      if (agentIdx !== -1) {
-        db.users[agentIdx].status = 'busy';
-      }
-      
-      order.trackingHistory.push({
-        id: `log-${Date.now()}-resched-assign`,
-        timestamp: new Date().toISOString(),
-        status: 'Assigned',
-        actor: 'System Auto-Assigner',
-        actorRole: 'admin',
-        comment: `Agent ${assignedAgent.name} reassigned intelligently for the rescheduled delivery.`
+      await prisma.user.update({
+        where: { id: assignedAgent.id },
+        data: { status: 'busy' }
+      });
+      await prisma.order.update({
+        where: { id },
+        data: {
+          agentId: assignedAgent.id,
+          agentName: assignedAgent.name,
+          status: 'Assigned',
+          trackingHistory: {
+            create: [{
+              status: 'Assigned',
+              actor: 'System Auto-Assigner',
+              actorRole: 'admin',
+              comment: `Agent ${assignedAgent.name} reassigned intelligently for the rescheduled delivery.`
+            }]
+          }
+        }
       });
     }
     
-    db.orders[orderIdx] = order;
-    saveDb(db);
+    const updatedOrder = await prisma.order.findUnique({ where: { id }, include: { trackingHistory: { orderBy: { timestamp: 'desc' } }, notifications: { orderBy: { timestamp: 'desc' } } } });
+    await notifyCustomerOfStatusChange(updatedOrder, prevStatus);
     
-    notifyCustomerOfStatusChange(order, prevStatus);
-    
-    res.json(order);
+    const finalOrder = await prisma.order.findUnique({ where: { id }, include: { trackingHistory: { orderBy: { timestamp: 'desc' } }, notifications: { orderBy: { timestamp: 'desc' } } } });
+    res.json(finalOrder);
   });
 
   // 14. Get Notifications
-  app.get('/api/notifications', (req: Request, res: Response) => {
-    const db = loadDb();
-    res.json(db.notifications);
+  app.get('/api/notifications', authenticateToken, async (req: Request, res: Response) => {
+    const notifications = await prisma.notificationLog.findMany({ orderBy: { timestamp: 'desc' } });
+    res.json(notifications);
   });
 
   // 15. Intelligent Logistics Copilot Proxy
-  app.post('/api/dispatch-assistant/chat', async (req: Request, res: Response) => {
+  app.post('/api/dispatch-assistant/chat', authenticateToken, async (req: Request, res: Response) => {
     const { messages, systemInstruction, model } = req.body;
     if (!messages || !Array.isArray(messages)) {
       res.status(400).json({ error: 'Missing or invalid messages array.' });
@@ -628,7 +680,6 @@ async function startServer() {
         }
       });
 
-      // Map client messages to expected contents structure
       const contents = messages.map((m: any) => ({
         role: m.role === 'ai' ? 'model' : m.role,
         parts: [{ text: m.text || '' }]
